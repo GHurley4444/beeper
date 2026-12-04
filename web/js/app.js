@@ -2,13 +2,14 @@
 // the idle screensaver), screen wake lock and offline support.
 import { load, save } from './store.js';
 import { timedTick } from './engine.js';
-import { lifetime } from './ui.js';
+import { lifetime, reducedMotion } from './ui.js';
 import { play, LOOP } from './screens/play.js';
 import * as menus from './screens/menus.js';
 import * as tools from './screens/tools.js';
 import { songs, lyrics } from './screens/lyrics.js';
 import { openIdle } from './screens/idle.js';
 import { beep, setSound, unlockAudio } from './sound.js';
+import * as notify from './notify.js';
 
 const root = document.getElementById('app');
 const overlayHost = document.getElementById('overlay');
@@ -17,15 +18,16 @@ let life = null, overlayOpen = false, lastInteraction = Date.now();
 export const app = {
   state: load(),
   session: Date.now(),
-  save() { save(app.state); },
+  save() { save(app.state); notify.sync(app); }, // the notifier mirrors TIMED when notifications are on
   emit(type) { window.dispatchEvent(new Event(`beeper:${type}`)); },
 
   // Routes live in the URL hash (#/settings/timer) so screens can be deep-linked.
-  go(path, { replace = false } = {}) {
+  // dir picks the screen transition: forward, back, next/prev (carousel), fade.
+  go(path, { replace = false, dir } = {}) {
     const i = history.state?.i ?? 0;
     if (replace) history.replaceState({ i }, '', `#${path}`);
     else history.pushState({ i: i + 1 }, '', `#${path}`);
-    render(!replace);
+    transition(dir ?? (replace ? 'fade' : 'forward'), () => render(!replace));
   },
   back(fallback) {
     if ((history.state?.i ?? 0) > 0) history.back();
@@ -69,6 +71,14 @@ const routes = [
   [/^lyrics\/(\d+)$/, (m) => lyrics(root, app, life, Number(m[1]))],
 ];
 
+// Animate between screens with the View Transitions API (Safari 18+, Chrome);
+// elsewhere, and with reduced motion, the screen just swaps.
+function transition(dir, update) {
+  if (!document.startViewTransition || reducedMotion.matches || overlayOpen) return update();
+  document.documentElement.dataset.nav = dir;
+  document.startViewTransition(update);
+}
+
 function render(moveFocus) {
   life?.end();
   life = lifetime();
@@ -82,7 +92,8 @@ function render(moveFocus) {
       return;
     }
   }
-  app.go(`/${LOOP[app.state.loop] ?? 'game'}`, { replace: true });
+  history.replaceState(history.state, '', `#/${LOOP[app.state.loop] ?? 'game'}`); // unknown route
+  render(false);
 }
 
 // ── Wake lock ────────────────────────────────────
@@ -118,9 +129,9 @@ addEventListener('keydown', (e) => {
   // Escape acts as the on-screen BACK button.
   if (e.key === 'Escape' && !overlayOpen && !document.querySelector('dialog[open]')) root.querySelector('.bar-back, .lyrics-close')?.click();
 }, { capture: true });
-addEventListener('popstate', () => render(true));
+addEventListener('popstate', () => transition('back', () => render(true)));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { lastInteraction = Date.now(); tick(); }
+  if (document.visibilityState === 'visible') { lastInteraction = Date.now(); tick(); notify.keepAlive(app); }
   syncWakeLock();
 });
 // Another tab changed the save: reload it so two open copies don't overwrite each other.
@@ -134,5 +145,21 @@ render(false);
 setInterval(tick, 1000);
 tick();
 
-if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && isSecureContext) {
+  navigator.serviceWorker.register('sw.js').then(() => notify.keepAlive(app)).catch(() => {});
+  // A deploy's new version takes over in the background. iOS resumes Home Screen apps
+  // instead of relaunching them, so reload into it: now if the app hasn't been touched
+  // since it opened, otherwise the next time it comes back to the foreground.
+  const hadVersion = !!navigator.serviceWorker.controller; // first install isn't an update
+  let touched = false, updated = false;
+  addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadVersion) return;
+    if (!touched) location.reload();
+    else updated = true;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (updated && document.visibilityState === 'visible') location.reload();
+  });
+}
 navigator.storage?.persist?.().catch(() => {});

@@ -8,8 +8,21 @@ const TIERS = ['easy', 'normal', 'hard'];
 export const TIER_NAMES = ['EASY', 'NORMAL', 'HARD'];
 const HISTORY_LEN = 10;
 
-export const rnd = (n) => Math.floor(Math.random() * n);
-export const pick = (list) => list[rnd(list.length)];
+export const rnd = (n, rng = Math.random) => Math.floor(rng() * n);
+export const pick = (list, rng) => list[rnd(list.length, rng)];
+
+// Repeatable random numbers from a string (FNV-1a hash into mulberry32). TIMED cards
+// use it so the phone and the GPD's notifier pick the same next card on their own.
+export function seeded(str) {
+  let s = 2166136261;
+  for (let i = 0; i < str.length; i++) s = Math.imul(s ^ str.charCodeAt(i), 16777619);
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 // 0 = easy, 1 = normal, 2 = hard. Progresses with passes, thresholds are global.
 export function difficulty(passes, settings) {
@@ -25,11 +38,11 @@ export function ordinal(n) {
 }
 
 // Builds one prescript from the component pools, same templates as the firmware.
-export function generate(pool, diff) {
+export function generate(pool, diff, rng = Math.random) {
   const g = D.gen[POOL_KEYS[pool]];
-  const p = (part) => pick(g[part][TIERS[diff]]);
+  const p = (part) => pick(g[part][TIERS[diff]], rng);
   if (pool === 1) {
-    const ord = ordinal(1 + rnd(diff === 0 ? 20 : 100));
+    const ord = ordinal(1 + rnd(diff === 0 ? 20 : 100, rng));
     if (diff === 2) {
       // Hard uses the shorter template; retry a few times to keep it readable.
       let s = '';
@@ -46,9 +59,9 @@ export function generate(pool, diff) {
 }
 
 // A card is { text, rare }. Rare "Index" cards appear 1 in 20 once past Easy.
-export function drawCard(pool, diff) {
-  if (diff > 0 && rnd(20) === 0) return { text: pick(D.rare[pool]), rare: true };
-  return { text: generate(pool, diff).toUpperCase(), rare: false };
+export function drawCard(pool, diff, rng = Math.random) {
+  if (diff > 0 && rnd(20, rng) === 0) return { text: pick(D.rare[pool], rng), rare: true };
+  return { text: generate(pool, diff, rng).toUpperCase(), rare: false };
 }
 
 export const cardLabel = (card) => (card.rare ? `* ${card.text} *` : `_${card.text}_`);
@@ -103,24 +116,36 @@ export function timedRemaining(state, now) {
   return Math.max(0, dur - (now - t.start));
 }
 
-export function timedAssign(state, now) {
+// Starts the next TIMED card at `start`. The draw depends only on the seed, the round
+// number, the enabled pools and the TIMED pass count, so any copy of the same state
+// draws the same card.
+export function timedAssign(state, start) {
+  const t = state.timed;
+  t.seed ||= Math.random().toString(36).slice(2);
+  t.round = (t.round || 0) + 1;
+  const rng = seeded(`${t.seed}:${t.round}`);
   const enabled = [0, 1, 2, 3].filter((i) => (state.settings.pools >> i) & 1);
-  const pool = enabled.length ? pick(enabled) : 0;
-  const card = drawCard(pool, difficulty(state.menus[TIMED].pass, state.settings));
-  Object.assign(state.timed, {
-    active: true, passed: false, paused: false, pauseRem: 0, start: now, pool, text: card.text, rare: card.rare,
+  const pool = enabled.length ? pick(enabled, rng) : 0;
+  const card = drawCard(pool, difficulty(state.menus[TIMED].pass, state.settings), rng);
+  Object.assign(t, {
+    active: true, passed: false, paused: false, pauseRem: 0, start, pool, text: card.text, rare: card.rare,
   });
-  pushHistory(state.menus[TIMED], card, now);
+  pushHistory(state.menus[TIMED], card, start);
 }
 
-// Called every second from any screen. When the interval runs out an unpassed card
-// counts as a fail, then a new card starts. Returns true if anything changed.
+// Called every second from any screen. Each interval that has run out counts as a fail
+// unless it was passed, and the next card starts exactly when the last one ended, so
+// a phone that was closed catches up to the same card the notifier announced.
+// Returns how many intervals ended.
 export function timedTick(state, now) {
   const t = state.timed;
-  if (!t.active || t.paused || timedRemaining(state, now) > 0) return false;
-  if (!t.passed) { state.menus[TIMED].fail++; state.menus[TIMED].streak = 0; }
-  timedAssign(state, now);
-  return true;
+  let resets = 0;
+  while (t.active && !t.paused && timedRemaining(state, now) === 0 && resets < 1000) {
+    if (!t.passed) { state.menus[TIMED].fail++; state.menus[TIMED].streak = 0; }
+    timedAssign(state, t.start + durationMs(state.settings.timer));
+    resets++;
+  }
+  return resets;
 }
 
 export function timedTogglePause(state, now) {

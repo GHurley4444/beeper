@@ -19,7 +19,7 @@ node tools/build-data.mjs
 ```
 npm start                 # http://localhost:4173 (python http.server)
 npm test                  # game-logic tests (node --test)
-bash tools/deploy.sh      # tests, then copies the app to the GPD
+bash tools/deploy.sh      # runs both test suites, then deploys the app and the notifier to the GPD
 ```
 
 Bump `VERSION` in `sw.js` when shipping so phones fetch every file fresh.
@@ -31,7 +31,24 @@ certificate, tailnet only. One-time setup, already done (needs sudo):
 
 ```
 sudo tailscale serve --bg --https=443 --set-path=/beeper /home/g5/beeper-web
+sudo tailscale serve --bg --https=443 --set-path=/beeper-api http://127.0.0.1:4175
 ```
+
+## TIMED notifications
+
+`../push/server.mjs` runs on the GPD as the `beeper-push` user service
+(`~/.config/systemd/user/beeper-push.service`, starts at boot, data in
+`~/beeper-push-data`). The phone turns notifications on in Settings → Notifications
+(Home Screen app only on iPhone), and after every change sends the notifier its TIMED
+timer. The notifier replays the timer with the app's own `engine.js` and sends:
+
+- "Your current task: …" when a timer begins
+- "Task reset, new task: …" when an interval runs out
+
+TIMED draws are seeded (seed + round), so the notifier's next card is the one the phone
+shows. Every missed interval counts, as on the device: pause TIMED to stop notifications.
+Health check (no task text): `curl -s http://127.0.0.1:4175/health` on the GPD.
+Logs: `journalctl --user -u beeper-push`.
 
 Don't use `tailscale set --operator=g5` to avoid sudo: the operator is `voicegrid`,
 which Voice Grid needs to renew its own certificate on port 3901.

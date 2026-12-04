@@ -69,11 +69,46 @@ test('timed: expiry without a pass is a fail and starts a new card', () => {
   const st = defaults();
   st.settings.timer = { d: 0, h: 0, m: 1 };
   E.timedAssign(st, 0);
-  assert.equal(E.timedTick(st, 59_000), false);
+  assert.equal(E.timedTick(st, 59_000), 0);
   assert.equal(E.timedRemaining(st, 59_000), 1000);
-  assert.equal(E.timedTick(st, 60_000), true);
+  assert.equal(E.timedTick(st, 60_000), 1);
   assert.equal(st.menus[E.TIMED].fail, 1);
   assert.equal(st.timed.start, 60_000);
+});
+
+test('timed: two copies of the same state draw the same cards (phone and notifier agree)', () => {
+  const a = defaults();
+  a.settings.timer = { d: 0, h: 0, m: 1 };
+  E.timedAssign(a, 0);
+  E.record(a, E.TIMED, true); // pass count feeds difficulty, so it must match too
+  const b = JSON.parse(JSON.stringify(a));
+  for (let minute = 1; minute <= 30; minute++) {
+    E.timedTick(a, minute * 60_000);
+    E.timedTick(b, minute * 60_000);
+    assert.equal(a.timed.text, b.timed.text);
+  }
+  assert.equal(a.timed.round, 31);
+  const c = defaults(); // a different seed gives a different sequence
+  c.settings.timer = a.settings.timer;
+  E.timedAssign(c, 0);
+  const seqA = [], seqC = [];
+  for (let minute = 1; minute <= 10; minute++) {
+    E.timedTick(a, (30 + minute) * 60_000); seqA.push(a.timed.text);
+    E.timedTick(c, minute * 60_000); seqC.push(c.timed.text);
+  }
+  assert.notDeepEqual(seqA, seqC);
+});
+
+test('timed: a closed app catches up one card per missed interval', () => {
+  const st = defaults();
+  st.settings.timer = { d: 0, h: 0, m: 1 };
+  E.timedAssign(st, 0);
+  const live = JSON.parse(JSON.stringify(st));
+  for (let minute = 1; minute <= 3; minute++) E.timedTick(live, minute * 60_000); // ticking every minute
+  assert.equal(E.timedTick(st, 3 * 60_000 + 500), 3);                          // opened later
+  assert.equal(st.timed.text, live.timed.text);
+  assert.equal(st.timed.start, 180_000);
+  assert.equal(st.menus[E.TIMED].fail, 3);
 });
 
 test('timed: a pass waits out the interval and is not also failed', () => {
@@ -82,7 +117,7 @@ test('timed: a pass waits out the interval and is not also failed', () => {
   E.timedAssign(st, 0);
   E.timedPass(st);
   assert.equal(st.menus[E.TIMED].pass, 1);
-  assert.equal(E.timedTick(st, 60_000), true);
+  assert.equal(E.timedTick(st, 60_000), 1);
   assert.equal(st.menus[E.TIMED].fail, 0);
   assert.equal(st.timed.passed, false);
 });
@@ -93,7 +128,7 @@ test('timed: pause freezes the clock, resume continues it', () => {
   E.timedAssign(st, 0);
   E.timedTogglePause(st, 120_000);              // 8 min left
   assert.equal(E.timedRemaining(st, 999_999), 480_000);
-  assert.equal(E.timedTick(st, 10_000_000), false);
+  assert.equal(E.timedTick(st, 10_000_000), 0);
   E.timedTogglePause(st, 1_000_000);
   assert.equal(E.timedRemaining(st, 1_000_000), 480_000);
   assert.equal(E.timedRemaining(st, 1_060_000), 420_000);
