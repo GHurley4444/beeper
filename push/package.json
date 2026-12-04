@@ -1,0 +1,13 @@
+{
+  "name": "beeper-push",
+  "private": true,
+  "type": "module",
+  "description": "Sends Beeper's TIMED notifications from the GPD",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

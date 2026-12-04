@@ -3,6 +3,18 @@
 import { h, scramble, reducedMotion } from '../ui.js';
 import { beep } from '../sound.js';
 
+// Counts a number up from 0 with an ease-out, so a streak reads as earned.
+function countUp(el, to) {
+  if (reducedMotion.matches || to < 2) { el.textContent = String(to); return; }
+  const start = performance.now(), ms = Math.min(900, 160 + to * 40);
+  const frame = (now) => {
+    const t = Math.min(1, (now - start) / ms);
+    el.textContent = String(Math.round(to * (1 - (1 - t) ** 3)));
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
 export function showResult(app, { pass, newBest, reward, streak, best, timed = false }) {
   return new Promise((resolve) => {
     // Firmware wipes 240px at `transitionPx` per 30ms frame; keep the same timing.
@@ -19,9 +31,16 @@ export function showResult(app, { pass, newBest, reward, streak, best, timed = f
 
     const hold = () => {
       stage = 'hold';
+      panel.classList.add('settled'); // verdict glitches once as it lands
       if (pass) {
-        extra.append(h('p', { class: 'result-streak' }, `STREAK ${streak}  ·  BEST ${best}`));
-        if (newBest) { extra.append(h('p', { class: 'result-best' }, 'NEW BEST!')); beep.best(); }
+        const count = h('span', null, '0');
+        extra.append(h('p', { class: 'result-streak' }, 'STREAK ', count, `  ·  BEST ${best}`));
+        countUp(count, streak);
+        if (newBest) {
+          extra.append(h('p', { class: 'result-best' }, 'NEW BEST'));
+          panel.append(h('span', { class: 'result-burst', 'aria-hidden': 'true' }));
+          beep.best();
+        }
       }
       hint.hidden = false;
     };

@@ -4,6 +4,7 @@ import * as E from '../engine.js';
 import { LOOP } from './play.js';
 import D from '../../data.js';
 import { beep, setSound } from '../sound.js';
+import * as notify from '../notify.js';
 
 const toCarousel = (app) => () => app.go(`/${LOOP[app.state.loop] ?? 'game'}`, { replace: true });
 // Navigation rows are real links (long-press / middle-click work) routed in-app.
@@ -14,10 +15,29 @@ const link = (app, path, kids, cls = 'menu-item') => h('a', {
 const list = (app, items) => h('ul', { class: 'menu-list', role: 'list' },
   items.map(([label, path]) => h('li', null, link(app, path, h('span', null, label)))));
 
-export function mainMenu(root, app) {
+// Lifetime totals at a glance, plus the live TIMED countdown.
+function hero(app, life) {
+  const ms = app.state.menus;
+  const stat = (value, label, cls = '') => h('div', { class: `hero-stat ${cls}` }, h('b', null, value), h('span', null, label));
+  const timed = h('b');
+  const paint = () => {
+    timed.textContent = app.state.timed.active ? E.clock(E.timedRemaining(app.state, Date.now())) : '--:--';
+  };
+  paint();
+  life.on(window, 'beeper:second', paint);
+  return h('section', { class: 'hero', 'aria-label': 'Totals' },
+    h('img', { class: 'hero-mark', src: 'img/logo.png', alt: '', width: 84, height: 84 }),
+    h('div', { class: 'hero-stats' },
+      stat(String(ms.reduce((n, m) => n + m.pass, 0)), 'Passes'),
+      stat(String(Math.max(...ms.map((m) => m.best))), 'Best streak'),
+      h('div', { class: 'hero-stat timed' }, timed, h('span', null, 'Timed'))));
+}
+
+export function mainMenu(root, app, life) {
   root.replaceChildren(h('section', { class: 'screen' },
     header('MAIN MENU', { back: toCarousel(app) }),
     h('div', { class: 'content' },
+      hero(app, life),
       list(app, [['TOOLS', '/tools'], ['SONGS', '/songs'], ['SETTINGS', '/settings']]),
       h('div', { class: 'picker-promo' },
         h('p', { class: 'picker-kicker' }, 'PICK A GAME AT RANDOM'),
@@ -76,6 +96,7 @@ export function settings(root, app) {
       ['IDLE TIMEOUT', '/settings/idle'],
       ['ANIM SPEED', '/settings/speed'],
       ['SOUND', '/settings/sound'],
+      ['NOTIFICATIONS', '/settings/notifications'],
       ['DIFFICULTY', '/settings/difficulty'],
       ['TIMED POOLS', '/settings/pools'],
       ['RESET DECKS', '/settings/reset'],
@@ -83,7 +104,51 @@ export function settings(root, app) {
     ]))));
 }
 
-const PAGES = { timer: timerPage, idle: idlePage, speed: speedPage, sound: soundPage, difficulty: difficultyPage, pools: poolsPage, reset: resetPage };
+const PAGES = { timer: timerPage, idle: idlePage, speed: speedPage, sound: soundPage, notifications: notificationsPage, difficulty: difficultyPage, pools: poolsPage, reset: resetPage };
+
+function notificationsPage(app) {
+  const status = h('p', { class: 'notify-status', role: 'status', 'aria-live': 'polite' });
+  const actions = h('div', { class: 'row' });
+  const btn = (label, onclick, primary) => h('button', { class: `btn${primary ? ' btn-primary' : ''}`, type: 'button', onclick }, label);
+  const run = (label, work) => async () => {
+    for (const b of actions.querySelectorAll('button')) b.disabled = true;
+    status.textContent = `${label}…`;
+    try { await work(); } catch (e) {
+      paint({
+        denied: 'Notifications were not allowed. To allow them: iPhone Settings → Notifications → Beeper.',
+        none: 'The GPD has no way to reach this phone. Turn notifications off and on again.',
+      }[e.message] || 'Couldn’t reach the GPD. Check Tailscale is on, then try again.');
+      return;
+    }
+    paint();
+  };
+  const paint = (message) => {
+    actions.replaceChildren();
+    status.classList.toggle('on', !!(app.state.notify && notify.pushSupported() && Notification.permission === 'granted'));
+    if (!notify.pushSupported()) {
+      status.textContent = 'This browser can’t receive notifications.';
+    } else if (notify.isIOS() && !notify.isInstalled()) {
+      status.textContent = 'On iPhone, notifications only work in the Home Screen app. In Safari: Share → Add to Home Screen, then open Beeper from its icon and turn this on there.';
+    } else if (Notification.permission === 'denied') {
+      status.textContent = 'Notifications are blocked. To allow them: iPhone Settings → Notifications → Beeper.';
+    } else if (app.state.notify && Notification.permission === 'granted') {
+      status.textContent = message || 'ON for this phone.';
+      actions.append(
+        btn('SEND TEST', run('Sending', async () => {
+          const { sent } = await notify.sendTest();
+          if (!sent) throw new Error('none');
+        }), true),
+        btn('TURN OFF', run('Turning off', () => notify.disable(app))));
+    } else {
+      status.textContent = message || 'OFF.';
+      actions.append(btn('TURN ON', run('Turning on', () => notify.enable(app)), true));
+    }
+  };
+  paint();
+  return ['NOTIFICATIONS',
+    h('p', { class: 'lede' }, 'Beeper tells you when a TIMED task starts (“Your current task: …”) and when its time runs out (“Task reset, new task: …”). Pause TIMED to stop them, for example overnight.'),
+    status, actions];
+}
 
 function soundPage(app, life) {
   const s = app.state.settings;
@@ -96,7 +161,7 @@ function soundPage(app, life) {
     stop = scramble(sample, '_RECEIVE THE PRESCRIPT._', { stepMs: s.glyphMs, perStep: s.revealChars, voice: beep.decode });
   };
   return ['SOUND',
-    h('p', { class: 'lede' }, 'A CHIRP AND DATA WARBLE WHILE TEXT DECODES, A LOCK-IN BEEP WHEN IT SETTLES, CHIMES FOR PASS AND FAIL, NEW TIMED CARDS AND THE COUNTDOWN ALARM. FOLLOWS THE IPHONE SILENT SWITCH.'),
+    h('p', { class: 'lede' }, 'A chirp and data warble while text decodes, a lock-in beep when it settles, and chimes for pass, fail, new TIMED cards and the countdown alarm. Follows the iPhone silent switch.'),
     choices('SOUND', [['ON', true], ['OFF', false]], {
       get: () => s.sound,
       set: (v) => { s.sound = v; setSound(v); app.save(); if (v) preview(); },
@@ -127,7 +192,7 @@ function timerPage(app) {
   const field = (label, key, max, wrap) => stepper(label, { get: () => edit[key], set: (v) => { edit[key] = v; paint(); }, max, wrap });
   paint();
   return ['TIMER DURATION',
-    h('p', { class: 'lede' }, 'HOW LONG EACH TIMED PRESCRIPT RUNS.'),
+    h('p', { class: 'lede' }, 'How long each TIMED prescript runs.'),
     h('div', { class: 'steppers' }, field('DAYS', 'd', 99, false), field('HOURS', 'h', 23, true), field('MINUTES', 'm', 59, true)),
     total,
     h('div', { class: 'row' },
@@ -144,7 +209,7 @@ function timerPage(app) {
 function idlePage(app) {
   const s = app.state.settings;
   return ['IDLE TIMEOUT',
-    h('p', { class: 'lede' }, 'TIME ON A PRESCRIPT BEFORE THE IDLE ANIMATION.'),
+    h('p', { class: 'lede' }, 'How long a prescript sits untouched before the idle screen takes over.'),
     choices('IDLE TIMEOUT', [['30 SEC', 30000], ['1 MIN', 60000], ['2 MIN', 120000], ['5 MIN', 300000], ['NEVER', 0]],
       { get: () => s.idleMs, set: (v) => { s.idleMs = v; app.save(); } })];
 }
@@ -179,7 +244,7 @@ function difficultyPage(app) {
     get: () => s.diffMed, min: 1, max: 998,
     set: (v) => { s.diffMed = v; if (s.diffHard <= v) s.diffHard = v + 1; app.save(); paint(); hard.sync(); },
   });
-  return ['DIFFICULTY', h('p', { class: 'lede' }, 'PASSES NEEDED TO UNLOCK EACH TIER.'), med, hard,
+  return ['DIFFICULTY', h('p', { class: 'lede' }, 'Passes needed to unlock each tier. Rare Index cards start appearing from Normal.'), med, hard,
     h('h2', { class: 'section-title' }, 'CURRENT STATUS'), status];
 }
 
@@ -199,7 +264,7 @@ function poolsPage(app) {
   });
   paint();
   return ['TIMED POOLS',
-    h('p', { class: 'lede' }, 'WHICH MENUS FEED THE TIMED SCREEN. WITH NONE ACTIVE, TIMED USES GAME.'),
+    h('p', { class: 'lede' }, 'Which menus feed the TIMED screen. With none on, TIMED draws from GAME.'),
     group];
 }
 
@@ -213,7 +278,7 @@ function resetPage(app) {
     app.back('/settings');
   };
   return ['RESET DECKS',
-    h('p', { class: 'lede' }, 'RESET WHICH DECK?'),
+    h('p', { class: 'lede' }, 'Choose a deck to reset. Its passes, fails, streaks and history are cleared.'),
     h('div', { class: 'grid2' },
       E.MENUS.map((name, i) => h('button', { class: 'btn', type: 'button', onclick: () => reset(name, [i]) }, name)),
       h('button', { class: 'btn btn-danger', type: 'button', onclick: () => reset('ALL DECKS', [0, 1, 2, 3, 4]) }, 'ALL'))];
@@ -239,5 +304,5 @@ export function historyScreen(root, app) {
   paint();
   root.replaceChildren(h('section', { class: 'screen' },
     header('HISTORY', { back: () => app.back('/settings') }),
-    h('div', { class: 'content' }, tabs, h('p', { class: 'lede' }, 'LAST 10 CARDS, NEWEST FIRST.'), panel)));
+    h('div', { class: 'content' }, tabs, h('p', { class: 'lede' }, 'Your last 10 cards, newest first.'), panel)));
 }

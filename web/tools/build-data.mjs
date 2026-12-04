@@ -118,7 +118,15 @@ function png(w, h, rgba) {
 }
 
 mkdirSync(join(web, 'img'), { recursive: true });
-writeFileSync(join(web, 'img', 'logo.png'), png(W, H, logo));
+// The art was drawn on black. "Unmultiply" it: brightness becomes opacity, so the
+// glow fades into whatever surface it sits on instead of carrying a dark halo.
+const glowLogo = new Float32Array(logo.length);
+for (let i = 0; i < logo.length; i += 4) {
+  const a = Math.max(logo[i], logo[i + 1], logo[i + 2]) / 255;
+  for (let c = 0; c < 3; c++) glowLogo[i + c] = a ? Math.min(255, logo[i + c] / a) : 0;
+  glowLogo[i + 3] = a * 255;
+}
+writeFileSync(join(web, 'img', 'logo.png'), png(W, H, glowLogo));
 
 // Home-screen icons: the emblem's bounding box, scaled bilinearly onto an opaque
 // square in the app background colour (iOS ignores transparency in icons).
