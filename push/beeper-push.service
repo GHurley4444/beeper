@@ -1,0 +1,15 @@
+[Unit]
+Description=Beeper notifications (TIMED task start and reset)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/beeper-push
+ExecStart=/usr/bin/env node server.mjs
+Environment=PORT=4175
+Environment=HOST=127.0.0.1
+Environment=DATA_DIR=%h/beeper-push-data
+Environment=WEB_DIR=%h/beeper-web
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

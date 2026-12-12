@@ -59,8 +59,14 @@ export function lifetime() {
   };
 }
 
+// A swipe that ends on a button must not also count as a tap on it.
+export function swallowClick() {
+  const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+  window.addEventListener('click', swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
+}
+
 // Swipe detection over an element. cb receives 'left' | 'right' | 'up' | 'down'.
-// A swipe that starts on a button must not also count as a tap on it.
 export function onSwipe(life, el, cb, threshold = 40) {
   let start = null;
   life.on(el, 'pointerdown', (e) => { if (e.isPrimary) start = { x: e.clientX, y: e.clientY }; });
@@ -70,16 +76,14 @@ export function onSwipe(life, el, cb, threshold = 40) {
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     start = null;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold) return;
-    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
-    window.addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
+    swallowClick();
     cb(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down'));
   });
 }
 
 export function header(title, { back, right, tone } = {}) {
   return h('header', { class: `bar${tone ? ' bar-' + tone : ''}` },
-    back ? h('button', { class: 'bar-back', type: 'button', onclick: back, 'aria-label': 'Back' }, '‹ BACK') : h('span'),
+    back ? h('button', { class: 'bar-back', type: 'button', onclick: back, 'aria-label': 'Back' }, '‹ Back') : h('span'),
     h('h1', { class: 'bar-title' }, title),
     right ?? h('span'));
 }

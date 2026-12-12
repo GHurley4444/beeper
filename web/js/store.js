@@ -18,7 +18,9 @@ export const defaults = () => ({
     sound: true,
   },
   menus: [menu(), menu(), menu(), menu(), menu()],
-  timed: { active: false, passed: false, paused: false, start: 0, pauseRem: 0, pool: 0, text: '', rare: false },
+  // seed + round make each TIMED draw repeatable (see engine.timedAssign)
+  timed: { active: false, passed: false, paused: false, start: 0, pauseRem: 0, pool: 0, text: '', rare: false, seed: Math.random().toString(36).slice(2), round: 0 },
+  notify: false,           // TIMED notifications turned on for this phone
   tarot: { deck: [], pos: 22, history: [] },
   countdown: { h: 0, m: 5, s: 0, status: 'set', target: 0, pauseRem: 0 },
   loop: 0,
