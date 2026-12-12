@@ -15,7 +15,7 @@ export function openIdle(app) {
   const scan = h('div', { class: 'idle-scan', 'aria-hidden': 'true' });
   const centre = h('div', { class: 'idle-centre' },
     h('img', { class: 'logo', src: 'img/logo.png', alt: '', width: 320, height: 96 }),
-    h('p', { class: 'idle-stats' }, `TOTAL ${total}  ·  BEST STREAK ${best}`));
+    h('p', { class: 'idle-stats' }, `TOTAL ${total}`), h('p', { class: 'idle-stats' }, `BEST STREAK ${best}`));
   const panel = h('div', { class: 'idle', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Idle. Tap to wake.', tabindex: -1 },
     field, scan, centre, h('p', { class: 'sr-only' }, 'Tap or press any key to wake.'));
   const overlay = app.openOverlay(panel);

@@ -1,12 +1,12 @@
 // Offline support. Bump VERSION when shipping changes so every file updates together.
-const VERSION = 'beeper-7';
+const VERSION = 'beeper-8';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'data.js',
   'js/app.js', 'js/engine.js', 'js/store.js', 'js/ui.js', 'js/sound.js', 'js/notify.js',
   'js/screens/play.js', 'js/screens/result.js', 'js/screens/menus.js',
   'js/screens/tools.js', 'js/screens/lyrics.js', 'js/screens/idle.js',
   'img/logo.png', 'img/icon-180.png', 'img/icon-192.png', 'img/icon-512.png',
-  'fonts/departure-mono.woff2', 'fonts/geist-variable.woff2',
+  'fonts/departure-mono.woff2',
 ];
 
 self.addEventListener('install', (e) => {

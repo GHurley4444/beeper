@@ -29,7 +29,7 @@ function hero(app, life) {
     h('img', { class: 'hero-mark', src: 'img/logo.png', alt: '', width: 84, height: 84 }),
     h('div', { class: 'hero-stats' },
       stat(String(ms.reduce((n, m) => n + m.pass, 0)), 'Passes'),
-      stat(String(Math.max(...ms.map((m) => m.best))), 'Best streak'),
+      stat(String(Math.max(...ms.map((m) => m.best))), 'Best'),
       h('div', { class: 'hero-stat timed' }, timed, h('span', null, 'Timed'))));
 }
 
@@ -260,7 +260,7 @@ function poolsPage(app) {
     const on = !!((s.pools >> i) & 1);
     b.setAttribute('aria-checked', String(on));
     states[i].className = on ? 'on' : 'off';
-    states[i].textContent = on ? 'ACTIVE' : 'INACTIVE';
+    states[i].textContent = on ? 'ON' : 'OFF';
   });
   paint();
   return ['TIMED POOLS',

@@ -13,8 +13,7 @@ export function play(root, app, life, idx) {
   app.save();
   const goTab = (i, dir) => app.go(`/${LOOP[(i + 5) % 5]}`, { replace: true, dir: dir ?? (i > idx ? 'next' : 'prev') });
 
-  const tabs = h('nav', { class: 'tabs', 'aria-label': 'Prescript menus', style: `--idx:${idx}` },
-    h('span', { class: 'tab-ink', 'aria-hidden': 'true' }),
+  const tabs = h('nav', { class: 'tabs', 'aria-label': 'Prescript menus' },
     LOOP.map((p, i) => h('a', {
       class: 'tab', href: `#/${p}`, 'aria-current': i === idx ? 'page' : null,
       onclick: (e) => { e.preventDefault(); if (i !== idx) goTab(i); },
@@ -43,10 +42,8 @@ export function play(root, app, life, idx) {
 function dragSwipe(life, area, body, { next, prev, down, up }) {
   let s = null;
   const release = () => {
-    body.classList.remove('dragging');
     body.classList.add('settle');
     body.style.transform = '';
-    body.style.opacity = '';
   };
   life.on(area, 'pointerdown', (e) => {
     if (e.isPrimary) s = { x: e.clientX, y: e.clientY, t: performance.now(), axis: null };
@@ -56,10 +53,8 @@ function dragSwipe(life, area, body, { next, prev, down, up }) {
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (!s.axis && Math.hypot(dx, dy) > 10) s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
     if (s.axis !== 'x' || reducedMotion.matches) return;
-    body.classList.add('dragging');
     body.classList.remove('settle');
-    body.style.transform = `translateX(${dx}px) rotate(${dx / 90}deg)`;
-    body.style.opacity = String(1 - Math.min(0.45, Math.abs(dx) / 700));
+    body.style.transform = `translateX(${dx}px)`;
   });
   const end = (e, cancelled) => {
     if (!s || !e.isPrimary) return;
@@ -92,19 +87,14 @@ function sessionClock(app, life) {
   return el;
 }
 
-// Tier name, a bar showing progress to the next tier, and the pass count.
-function tierMeter(app, menuIdx) {
+// A row of readout cells (term above value), like the device's status line.
+const cell = (term, value, cls = '') => h('div', null, h('dt', null, term), h('dd', { class: cls }, value));
+
+// Difficulty as the firmware showed it: EASY 3/10, NRM 12/25, HARD 30.
+function tierCell(app, menuIdx) {
   const { pass } = app.state.menus[menuIdx], s = app.state.settings;
   const d = E.difficulty(pass, s);
-  const [from, to] = d === 0 ? [0, s.diffMed] : [s.diffMed, s.diffHard];
-  const p = d === 2 ? 1 : Math.min(1, (pass - from) / Math.max(1, to - from));
-  const label = d === 2
-    ? `${E.TIER_NAMES[d]} difficulty, ${pass} passes`
-    : `${E.TIER_NAMES[d]} difficulty, ${pass} of ${to} passes to ${E.TIER_NAMES[d + 1]}`;
-  return h('span', { class: `tier tier-${d}`, role: 'img', 'aria-label': label },
-    h('span', { 'aria-hidden': 'true' }, E.TIER_NAMES[d]),
-    h('span', { class: 'tier-track', 'aria-hidden': 'true' }, h('span', { class: 'tier-fill', style: `--p:${p}` })),
-    h('span', { class: 'tier-count', 'aria-hidden': 'true' }, d === 2 ? String(pass) : `${pass}/${to}`));
+  return cell('Tier', [`EASY ${pass}/${s.diffMed}`, `NRM ${pass}/${s.diffHard}`, `HARD ${pass}`][d], `tier-${d}`);
 }
 
 // Countdown for the TIMED card, shown top-right on every prescript screen.
@@ -130,13 +120,10 @@ function timedChip(app, life) {
   return el;
 }
 
-// The card framed as an Index slip: corner brackets, a serial, a flash when it locks in.
-function slip(life, card, serial, cls, settings) {
-  const text = h('p', { class: `card-text${card.rare ? ' rare' : ''}${cls}` });
-  const el = h('figure', { class: `slip${card.rare ? ' rare' : ''}` },
-    h('figcaption', { class: 'slip-meta', 'aria-hidden': 'true' },
-      h('span', null, card.rare ? 'INDEX' : 'PRESCRIPT'), h('span', null, `NO. ${String(serial).padStart(4, '0')}`)),
-    text);
+// The card in a frame that lights up once the text has decoded.
+function slip(life, card, cls, settings) {
+  const text = h('p', { class: `card-text${cls}${card.text.length > 110 ? ' long' : ''}` });
+  const el = h('div', { class: 'slip' }, text);
   life.add(scramble(text, E.cardLabel(card), {
     stepMs: settings.glyphMs, perStep: settings.revealChars, voice: beep.decode,
     onDone: () => el.classList.add('locked'),
@@ -161,16 +148,17 @@ function prescriptView(body, app, life, idx) {
   const passBtn = h('button', { class: 'answer pass', type: 'button', onclick: () => answer(true) }, 'PASS');
   const failBtn = h('button', { class: 'answer fail', type: 'button', onclick: () => answer(false) }, 'FAIL');
 
+  if (card.rare) body.parentElement.classList.add('rare-card'); // gold accent for Index cards
   body.replaceChildren(
     h('div', { class: 'topline' },
-      h('div', { class: 'who' },
-        h('h1', { class: `label${card.rare ? ' rare' : ''}`, tabindex: -1 }, E.MENUS[idx]),
-        h('div', { class: 'stats' },
-          card.rare ? h('span', { class: 'badge rare' }, '[INDEX]') : tierMeter(app, idx),
-          h('span', { class: `streak${m.streak > 0 && m.streak === m.best ? ' best' : ''}` }, `STREAK ${m.streak}`))),
+      h('h1', { class: 'label', tabindex: -1 }, E.MENUS[idx]),
       h('div', { class: 'top-right' }, timedChip(app, life), menuButton(app))),
+    h('dl', { class: 'tallies' },
+      card.rare ? cell('Card', '[INDEX]', 'badge') : tierCell(app, idx),
+      cell('Streak', String(m.streak), m.streak > 0 && m.streak === m.best ? 'best' : ''),
+      cell('Best', String(m.best))),
     logo(),
-    h('div', { class: 'card-area' }, slip(life, card, m.pass + m.fail + 1, '', st.settings)),
+    h('div', { class: 'card-area' }, slip(life, card, '', st.settings)),
     h('div', { class: 'answers' }, passBtn, failBtn),
     sessionClock(app, life));
 }
@@ -183,14 +171,14 @@ function timedView(body, app, life) {
   const st = app.state, t = st.timed, m = st.menus[E.TIMED];
   life.on(window, 'beeper:timed', () => app.rerender());
 
+  if (t.active && t.rare) body.parentElement.classList.add('rare-card');
   const head = h('div', { class: 'tm-head' },
-    h('div', { class: 'who' },
-      h('h1', { class: 'label', tabindex: -1 }, 'TIMED'),
-      h('div', { class: 'stats' },
-        t.active && t.rare ? h('span', { class: 'badge rare' }, '[INDEX]') : tierMeter(app, E.TIMED),
-        t.active ? h('span', { class: 'tm-theme' }, `FROM ${E.MENUS[t.pool]}`) : null)),
+    h('h1', { class: 'label', tabindex: -1 }, 'TIMED'),
     h('div', { class: 'top-right' }, timedChip(app, life), menuButton(app)));
-  const counts = h('p', { class: 'tm-counts' }, `PASS ${m.pass}  ·  FAIL ${m.fail}`);
+  const counts = h('dl', { class: 'tallies' },
+    t.active && t.rare ? cell('Card', '[INDEX]', 'badge') : tierCell(app, E.TIMED),
+    cell('Pass', String(m.pass)),
+    cell('Fail', String(m.fail)));
 
   if (!t.active) {
     const begin = () => {
@@ -210,6 +198,7 @@ function timedView(body, app, life) {
 
   if (!t.paused) app.stayAwake(life);
   const cls = `${t.paused ? ' paused' : ''}${t.passed ? ' passed' : ''}`;
+  const theme = h('p', { class: 'tm-theme' }, `FROM ${E.MENUS[t.pool]}`);
 
   const fill = h('div', { class: 'tm-fill' });
   const bar = h('div', { class: 'tm-bar', role: 'progressbar', 'aria-label': 'Time remaining', 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
@@ -220,7 +209,7 @@ function timedView(body, app, life) {
     fill.style.transform = `scaleX(${frac})`;
     bar.setAttribute('aria-valuenow', Math.round(frac * 100));
     bar.className = 'tm-bar' + (t.paused ? ' paused' : t.passed ? ' passed' : frac < 0.25 ? ' urgent' : '');
-    if (t.passed) next.textContent = `PASSED · NEXT IN ${E.clock(rem)}`;
+    if (t.passed) next.textContent = `PASSED. NEXT CARD IN ${E.clock(rem)}`;
   };
   paint();
   life.on(window, 'beeper:second', paint);
@@ -242,5 +231,5 @@ function timedView(body, app, life) {
       h('button', { class: 'answer fail', type: 'button', disabled: t.paused, onclick: () => act(false) }, 'FAIL'));
 
   body.replaceChildren(head, counts, logo(),
-    h('div', { class: 'card-area' }, slip(life, t, t.round || 1, cls, st.settings)), bar, controls, sessionClock(app, life));
+    h('div', { class: 'card-area' }, slip(life, t, cls, st.settings)), theme, bar, controls, sessionClock(app, life));
 }

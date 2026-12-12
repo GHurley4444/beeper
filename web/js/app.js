@@ -87,7 +87,7 @@ function render(moveFocus) {
     const m = path.match(re);
     if (m && show(m) !== false) {
       const title = root.querySelector('h1')?.textContent;
-      document.title = title ? `${title} · Beeper` : 'Beeper';
+      document.title = title ? `${title} - Beeper` : 'Beeper';
       if (moveFocus) root.querySelector('h1')?.focus({ preventScroll: true });
       return;
     }

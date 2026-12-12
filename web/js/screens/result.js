@@ -31,14 +31,13 @@ export function showResult(app, { pass, newBest, reward, streak, best, timed = f
 
     const hold = () => {
       stage = 'hold';
-      panel.classList.add('settled'); // verdict glitches once as it lands
+      panel.classList.add('settled');
       if (pass) {
         const count = h('span', null, '0');
-        extra.append(h('p', { class: 'result-streak' }, 'STREAK ', count, `  ·  BEST ${best}`));
+        extra.append(h('p', { class: 'result-streak' }, h('span', null, 'STREAK ', count), h('span', null, `BEST ${best}`)));
         countUp(count, streak);
         if (newBest) {
           extra.append(h('p', { class: 'result-best' }, 'NEW BEST'));
-          panel.append(h('span', { class: 'result-burst', 'aria-hidden': 'true' }));
           beep.best();
         }
       }
